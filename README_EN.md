@@ -24,6 +24,7 @@ Download the latest `keil-assistant-pro-<version>.vsix` from
    | --- | --- |
    | `KeilAssistant.MDK.Uv4Path` | ARM projects, e.g. `D:\keil5\UV4\UV4.exe` |
    | `KeilAssistant.C51.Uv4Path` | C51 projects, e.g. `C:\Keil_v5\UV4\UV4.exe` |
+   | `KeilAssistant.MDK.Debugger` | Optional. Adapter used to recreate a missing `.uvoptx`, default `auto` (see below) |
 
 > Both take the absolute path of `UV4.exe`, not the folder containing it.
 > The C/C++ extension is required as well — the generated `c_cpp_properties.json`
@@ -127,6 +128,43 @@ Entries left under the bare target name by earlier versions are cleaned up on lo
 
 `xml2js` was marked as a webpack external, but a vsix does not ship `node_modules`, so the
 packaged extension failed to activate. It is bundled now.
+
+### 6. A missing `.uvoptx` is recreated automatically (fixes `Target DLL has been cancelled`)
+
+uVision stores the debug adapter — and therefore the flash download driver — in the
+per-project `.uvoptx`, not in `.uvprojx`. The file is usually git-ignored, so a fresh
+checkout has none: `UV4 -b` still builds, but `UV4 -f` falls back to the stale driver
+recorded in `.uvprojx` and the download fails with
+
+```text
+Internal DLL Error
+Error: Flash Download failed  -  Target DLL has been cancelled
+```
+
+Before a download, when the project has no `.uvoptx`, the extension now:
+
+1. reads the TDRV list from `TOOLS.INI` (`[ARMADS]`) in the Keil installation;
+2. in `auto` mode detects the connected probe via Windows PnP (CMSIS-DAP, J-Link,
+   ST-Link, ULINK2/Pro, Nu-Link) and picks the v7/v8-M driver for the target CPU;
+3. reuses the flash-algorithm arguments from `<FlashDriverDll>`
+   (`-FD/-FC/-FN/-FF0/-FS/-FL/-FP0`) and writes a minimal `.uvoptx` for every target,
+   then runs `UV4 -f` as before.
+
+Existing `.uvoptx` files are never overwritten. When no probe is found, `TOOLS.INI` is
+missing, or the write fails, the extension only logs the reason and behaves exactly as
+before. The generated file is equivalent to configuring the debugger once in Keil.
+
+New setting `KeilAssistant.MDK.Debugger`: `auto` (default), `cmsis-dap`, `jlink`,
+`stlink`, `ulink2`, `ulink-pro`, `nulink`, `project`, `none`. `auto` detects a connected
+probe, the explicit values force a family, `project` reuses the adapter recorded in
+`Utilities → Flash2`, and `none` disables generation.
+
+### 7. Command lines are no longer wrapped in quotes under cmd
+
+The cmd branch used to wrap the whole task line as `"prog args"`, which cmd treats as a
+single file name and rejects with "The filename, directory name, or volume label syntax is
+incorrect", so build and download could not start. Individual arguments are still quoted
+when they contain spaces; the PowerShell path is unchanged.
 
 ## Features inherited from upstream
 

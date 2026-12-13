@@ -2,6 +2,12 @@
 
 All notable changes to the "keil-assistant-pro" extension will be documented in this file.
 
+## [v0.0.9]
+- 缺少 `.uvoptx` 时自动生成调试器/Flash 下载配置，修复烧录报
+  `Target DLL has been cancelled`；新增 `KeilAssistant.MDK.Debugger` 设置
+- 修复 cmd shell 下任务命令被整体加引号导致的
+  “文件名、目录名或卷标语法不正确”
+
 ## [v0.0.7]
 - 新增 Auto Detect 命令及图标
 - 实现自动扫描工作区中 .uvproj 项目文件

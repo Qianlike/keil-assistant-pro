@@ -2,7 +2,7 @@
     "name": "keil-assistant-pro",
     "displayName": "Keil Assistant Pro",
     "description": "An assistant for Keil uVision(fork from Keil Assistant)",
-    "version": "0.0.8",
+    "version": "0.0.9",
     "publisher": "WTL568594290",
     "author": {
         "name": "wtl",
@@ -53,6 +53,34 @@
                         "scope": "machine",
                         "markdownDescription": "MDK UV4.exe path",
                         "default": "null"
+                    },
+                    "KeilAssistant.MDK.Debugger": {
+                        "type": "string",
+                        "scope": "window",
+                        "markdownDescription": "Debug adapter that is written into a missing `.uvoptx` before a flash download. uVision stores the adapter (and therefore the flash driver) in the per-project `.uvoptx`, which is usually git-ignored; without it `UV4 -f` falls back to a stale driver and fails with `Target DLL has been cancelled`. `auto` picks a probe that is currently connected. Set to `none` to keep the old behavior (never create the file).",
+                        "default": "auto",
+                        "enum": [
+                            "auto",
+                            "cmsis-dap",
+                            "jlink",
+                            "stlink",
+                            "ulink2",
+                            "ulink-pro",
+                            "nulink",
+                            "project",
+                            "none"
+                        ],
+                        "enumDescriptions": [
+                            "Detect a connected debug probe, then fall back to the adapter recorded in the project file",
+                            "CMSIS-DAP (use the 8-M or 7-M DLL depending on the target CPU)",
+                            "SEGGER J-Link",
+                            "ST-Link",
+                            "Keil ULINK2/ME",
+                            "Keil ULINK Pro / ULINKplus",
+                            "Nuvoton Nu-Link",
+                            "Use the adapter selected in the project file (Utilities -> Flash2)",
+                            "Never create a missing .uvoptx"
+                        ]
                     },
                     "KeilAssistant.Project.FileLocationList": {
                         "type": "array",

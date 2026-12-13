@@ -24,6 +24,7 @@
    | --- | --- |
    | `KeilAssistant.MDK.Uv4Path` | ARM 工程用，例如 `D:\keil5\UV4\UV4.exe` |
    | `KeilAssistant.C51.Uv4Path` | C51 工程用，例如 `C:\Keil_v5\UV4\UV4.exe` |
+   | `KeilAssistant.MDK.Debugger` | 可选。工程缺少 `.uvoptx` 时用来生成烧录配置，默认 `auto`，见下文 |
 
 > 两个路径填的是 `UV4.exe` 的绝对路径，不是所在目录。
 > 同时需要安装 C/C++ 扩展，插件生成的 `c_cpp_properties.json` 依赖它做语法分析。
@@ -119,6 +120,46 @@ project_b:TargetA   project_b:TargetB
 
 `xml2js` 原本被标记为 webpack external，但 vsix 并不携带 `node_modules`，
 打出来的包安装后会激活失败。现已打进 bundle。
+
+### 6. 缺少 `.uvoptx` 时自动生成，修复烧录报 `Target DLL has been cancelled`
+
+uVision 把调试器（也就是 Flash 下载驱动）的选择保存在**每个工程本地**的 `.uvoptx` 里，
+而不是 `.uvprojx`。`.uvoptx` 通常被 `.gitignore` 忽略，所以新 clone 的工程没有它：
+`UV4 -b` 编译照常工作，但 `UV4 -f` 会回退到 `.uvprojx` 里过时的驱动，烧录报
+
+```text
+Internal DLL Error
+Error: Flash Download failed  -  Target DLL has been cancelled
+```
+
+现在点击下载时，如果工程缺少 `.uvoptx`，插件会：
+
+1. 从 Keil 安装目录的 `TOOLS.INI`（`[ARMADS]` 段）读取 TDRV 驱动的索引与 DLL 路径；
+2. `auto` 模式下用 Windows PnP 探测当前连接的调试器（CMSIS-DAP、J-Link、ST-Link、
+   ULINK2/Pro、Nu-Link），并按目标 CPU 选择 v7/v8-M 对应的驱动；
+3. 从 `.uvprojx` 的 `<FlashDriverDll>` 复用 Flash 算法参数（`-FD/-FC/-FN/-FF0/-FS/-FL/-FP0`），
+   为每个 target 生成最小的 `.uvoptx`，然后照常调用 `UV4 -f`。
+
+已有 `.uvoptx` 的工程不会被覆盖；探测不到探针、`TOOLS.INI` 缺失或写文件失败时只记录日志，
+下载行为与以前一致。生成结果写在工程目录里，和在 Keil 里手动配置一次的效果相同。
+
+新增设置 `KeilAssistant.MDK.Debugger`：
+
+| 值 | 含义 |
+| --- | --- |
+| `auto`（默认） | 探测已连接的调试器；探测不到则不生成 |
+| `cmsis-dap` / `jlink` / `stlink` / `ulink2` / `ulink-pro` / `nulink` | 强制使用指定调试器 |
+| `project` | 使用 `.uvprojx` 里 `Utilities → Flash2` 记录的调试器 |
+| `none` | 关闭自动生成，保持旧行为 |
+
+> 只有在工程**没有** `.uvoptx` 时才会生成。如果之后在 Keil 里改了调试器，直接保存
+> `.uvoptx` 即可，插件不会动它。
+
+### 7. 修复 cmd shell 下任务命令被整体加引号
+
+原来在 cmd 下会把整条命令包成 `"prog args"`，cmd 会把它当成一个文件名，报
+“文件名、目录名或卷标语法不正确”，编译和烧录都无法启动。现在不再加外层引号
+（单个参数仍按需加引号）。PowerShell 分支本来就没有外层引号，行为不变。
 
 ## 来自上游的特性
 

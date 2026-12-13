@@ -94,6 +94,14 @@ export class ResourceManager {
     return this.getAppConfig().get<string>("MDK.Uv4Path") || "null";
   }
 
+  /**
+   * Debug adapter used to generate a missing `.uvoptx` before flashing.
+   * `auto` probes the machine for a connected CMSIS-DAP/J-Link/ST-Link/...
+   */
+  getMdkDebugger(): string {
+    return this.getAppConfig().get<string>("MDK.Debugger") || "auto";
+  }
+
   getProjectFileLocationList(): KeilLocation[] {
     // return this.getAppConfig().get<string[]>("Project.FileLocationList") || [];
     return (

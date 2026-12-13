@@ -13,6 +13,7 @@ import { Time } from "../lib/node_utility/Time";
 import { isArray } from "util";
 import { c51Snippets } from "./snippets";
 import { rteIncludePaths } from "./RteIncludes";
+import { ensureUvoptx, UvoptxTargetInfo } from "./Uvoptx";
 
 let globalSubscriberPush: ((item: any) => void) | null = null;
 
@@ -314,6 +315,12 @@ interface KeilProjectInfo {
 
   /** target names declared by this project, in uVision order */
   getTargetNames(): string[];
+
+  /**
+   * Creates a `.uvoptx` when the project has none, so that `UV4 -f` uses the
+   * adapter that is actually connected instead of the stale `.uvprojx` one.
+   */
+  ensureUvoptx(): void;
 }
 
 interface uVisonInfo {
@@ -525,6 +532,45 @@ class KeilProject implements IView, KeilProjectInfo {
   /** target names declared by this project, in uVision order */
   getTargetNames(): string[] {
     return this.targetList.map((target) => target.targetName);
+  }
+
+  /**
+   * uVision keeps the debug adapter — and with it the flash download driver —
+   * in the per-project `.uvoptx`, not in `.uvprojx`. That file is usually
+   * git-ignored, so a fresh checkout has none and `UV4 -f` falls back to the
+   * stale driver from `.uvprojx` (`Target DLL has been cancelled`). Building
+   * does not need the file, which is why only the download button breaks.
+   *
+   * Recreate it from the driver choices uVision already knows about
+   * (`TOOLS.INI`) before flashing. Failures are logged and never block the
+   * download, which then behaves exactly as before.
+   */
+  ensureUvoptx() {
+    if (!/\.uvprojx$/i.test(this.uvprjFile.path)) {
+      return;
+    }
+    try {
+      const resManager = ResourceManager.getInstance();
+      const uv4Path = resManager.getArmUV4Path();
+      if (!/UV4\.exe$/i.test(uv4Path)) {
+        this.logger.log(
+          `[warn] .uvoptx: KeilAssistant.MDK.Uv4Path is not a UV4.exe path`
+        );
+        return;
+      }
+
+      const result = ensureUvoptx({
+        projectFile: this.uvprjFile.path,
+        targets: this.targetList.map((target) => target.getUvoptxInfo()),
+        // <MDK>\UV4\UV4.exe -> <MDK>, where TOOLS.INI lives
+        mdkRoot: node_path.dirname(node_path.dirname(uv4Path)),
+        setting: resManager.getMdkDebugger(),
+        log: (message) => this.logger.log(message),
+      });
+      this.logger.log(`[info] .uvoptx: ${result.reason}`);
+    } catch (error) {
+      this.logger.log(`[warn] .uvoptx generation failed: ${error}`);
+    }
   }
 
   getActiveTarget(): Target | undefined {
@@ -913,7 +959,6 @@ abstract class Target implements IView {
     const isCmd = /cmd.exe$/i.test(vscode.env.shell);
     const quote = isCmd ? '"' : "'";
     const invokePrefix = isCmd ? "" : "& ";
-    const cmdPrefixSuffix = isCmd ? '"' : "";
 
     let commandLine =
       invokePrefix + this.quoteString(resManager.getBuilderExe(), quote) + " ";
@@ -934,9 +979,11 @@ abstract class Target implements IView {
         name,
         "shell"
       );
-      task.execution = new vscode.ShellExecution(
-        cmdPrefixSuffix + commandLine + cmdPrefixSuffix
-      );
+      // Do not wrap the whole line in quotes: cmd treats `"prog args"` as a
+      // single file name and fails with "The filename, directory name, or
+      // volume label syntax is incorrect". Individual arguments that contain
+      // spaces are already quoted by quoteString().
+      task.execution = new vscode.ShellExecution(commandLine);
       task.isBackground = false;
       task.problemMatchers = this.getProblemMatcher();
       task.presentationOptions = {
@@ -970,7 +1017,27 @@ abstract class Target implements IView {
   }
 
   download() {
+    this.project.ensureUvoptx();
     this.runTask("download", this.getDownloadCommand());
+  }
+
+  /** fields from `.uvprojx` needed to synthesize a missing `.uvoptx` */
+  getUvoptxInfo(): UvoptxTargetInfo {
+    const targetOption = this.targetDOM?.["TargetOption"] || {};
+    const common = targetOption["TargetCommonOption"] || {};
+    const utilities = targetOption["Utilities"] || {};
+    const flash1 = utilities["Flash1"] || {};
+    const armAdsMisc =
+      targetOption["TargetArmAds"]?.["ArmAdsMisc"] || {};
+
+    return {
+      name: this.targetName,
+      cpu: common["Cpu"],
+      adsCpu: armAdsMisc["AdsCpuType"],
+      flashDriverDll: common["FlashDriverDll"],
+      flash2: utilities["Flash2"],
+      useExternalTool: String(flash1["UseExternalTool"]) === "1",
+    };
   }
 
   updateSourceRefs() {
